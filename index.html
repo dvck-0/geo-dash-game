@@ -1,0 +1,146 @@
+<!-- Geometry Dash Fullscreen with Main Menu -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Geometry Dash Fullscreen</title>
+  <style>
+    html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#111;font-family:Inter,Arial}
+    #game{display:block;width:100vw;height:100vh;background:linear-gradient(180deg,#4a90e2,#2b6fb3)}
+    .ui{position:fixed;left:20px;top:20px;color:#fff;font-size:18px;z-index:10;font-weight:600;text-shadow:0 2px 4px #000}
+    .ui b{display:inline-block;min-width:60px}
+    #jumpBtn{position:fixed;right:30px;bottom:30px;width:110px;height:110px;border-radius:50%;border:none;background:rgba(255,255,255,0.25);backdrop-filter:blur(4px);color:#fff;font-size:22px;z-index:20;touch-action:none}
+    #jumpBtn:active{background:rgba(255,255,255,0.4)}
+    #mainMenu{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);display:flex;justify-content:center;align-items:center;flex-direction:column;z-index:50;color:#fff;font-size:32px}
+    #playBtn{padding:20px 40px;font-size:28px;border:none;border-radius:10px;background:#ffeb3b;color:#000;cursor:pointer}
+    #playBtn:active{background:#ffd700}
+  </style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+<div class="ui">Score: <b id="score">0</b> | High: <b id="high">0</b></div>
+<button id="jumpBtn">JUMP</button>
+<div id="mainMenu">
+  <div>Geometry Dash</div>
+  <button id="playBtn">PLAY</button>
+</div>
+
+<script>
+(() => {
+  const canvas=document.getElementById('game');
+  const ctx=canvas.getContext('2d');
+  const scoreEl=document.getElementById('score');
+  const highEl=document.getElementById('high');
+  const jumpBtn=document.getElementById('jumpBtn');
+  const mainMenu=document.getElementById('mainMenu');
+  const playBtn=document.getElementById('playBtn');
+
+  let W=window.innerWidth;
+  let H=window.innerHeight;
+  canvas.width=W; canvas.height=H;
+
+  const SCALE=Math.min(W,H)/800;
+  const GROUND_HEIGHT=60*SCALE;
+  const PLAYER_SIZE=50*SCALE;
+  const OBSTACLE_MIN=40*SCALE;
+  const OBSTACLE_MAX=120*SCALE;
+
+  let running=false;
+  let gameOver=false;
+  let speed=6*SCALE;
+  let gravity=1.0*SCALE;
+  let tick=0;
+  let score=0;
+  let high=Number(localStorage.getItem('gd_fullscreen_high')||0);
+  highEl.textContent=high;
+
+  const player={x:120*SCALE,y:H-GROUND_HEIGHT-PLAYER_SIZE,w:PLAYER_SIZE,h:PLAYER_SIZE,vy:0,grounded:true,jumpForce:-20*SCALE,rotation:0,targetRotation:0};
+  let obstacles=[];
+
+  function reset(){
+    running=true; gameOver=false; speed=6*SCALE; tick=0; score=0; obstacles=[];
+    player.y=H-GROUND_HEIGHT-PLAYER_SIZE; player.vy=0; player.grounded=true;
+  }
+
+  function pointInTriangle(px,py,ax,ay,bx,by,cx,cy){
+    const areaOrig=Math.abs((bx-ax)*(cy-ay)-(cx-ax)*(by-ay));
+    const area1=Math.abs((ax-px)*(by-py)-(bx-px)*(ay-py));
+    const area2=Math.abs((bx-px)*(cy-py)-(cx-px)*(by-py));
+    const area3=Math.abs((cx-px)*(ay-py)-(ax-px)*(cy-py));
+    return Math.abs(area1+area2+area3-areaOrig)<0.01;
+  }
+
+  function collide(a,b){
+    if(b.isSpike){
+      return pointInTriangle(a.x,a.y+b.h/2,b.x,b.y+b.h,b.x+b.w/2,b.y,b.x+b.w,b.y+b.h)||
+             pointInTriangle(a.x+a.w,a.y+b.h/2,b.x,b.y+b.h,b.x+b.w/2,b.y,b.x+b.w,b.y+b.h)||
+             pointInTriangle(a.x+a.w/2,a.y+b.h/2,b.x,b.y+b.h,b.x+b.w/2,b.y,b.x+b.w,b.y+b.h);
+    } else return a.x<a.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+  }
+
+  function maybeSpawn(){
+    if(tick % Math.max(100-Math.floor(score/20),60)===0){
+      const h=OBSTACLE_MIN+Math.random()*(OBSTACLE_MAX-OBSTACLE_MIN);
+      const y=H-GROUND_HEIGHT-h;
+      const w=OBSTACLE_MIN/1.5+Math.random()*(OBSTACLE_MIN/1.2);
+      obstacles.push({x:W+40,y,w,h,isSpike:true});
+    }
+  }
+
+  function update(){
+    if(!running) return;
+    tick++;
+
+    const rotSpeed=0.18*SCALE;
+    if(player.rotation<player.targetRotation) player.rotation=Math.min(player.rotation+rotSpeed,player.targetRotation);
+    else if(player.rotation>player.targetRotation) player.rotation=Math.max(player.rotation-rotSpeed,player.targetRotation);
+
+    player.vy+=gravity; player.y+=player.vy;
+    if(player.y+player.h>=H-GROUND_HEIGHT){player.y=H-GROUND_HEIGHT-player.h;player.vy=0;player.grounded=true;} else player.grounded=false;
+
+    for(let i=obstacles.length-1;i>=0;i--){obstacles[i].x-=speed;if(obstacles[i].x+obstacles[i].w<-50) obstacles.splice(i,1);}
+
+    maybeSpawn();
+
+    if(tick%600===0) speed+=0.4*SCALE;
+
+    if(!gameOver) score+=0.08*speed; scoreEl.textContent=Math.floor(score);
+
+    for(const ob of obstacles){if(collide(player,ob)){gameOver=true;running=false;if(Math.floor(score)>high){high=Math.floor(score);localStorage.setItem('gd_fullscreen_high',high);highEl.textContent=high;}}}
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle='#8ac6ff'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#222'; ctx.fillRect(0,H-GROUND_HEIGHT,W,GROUND_HEIGHT);
+
+    ctx.save(); ctx.translate(player.x+player.w/2,player.y+player.h/2); ctx.rotate(player.rotation);
+    ctx.fillStyle='#ffeb3b'; roundRect(-player.w/2,-player.h/2,player.w,player.h,8*SCALE); ctx.restore();
+
+    ctx.fillStyle='#ff5555';
+    for(const ob of obstacles){ctx.beginPath();ctx.moveTo(ob.x,ob.y+ob.h);ctx.lineTo(ob.x+ob.w/2,ob.y);ctx.lineTo(ob.x+ob.w,ob.y+ob.h);ctx.closePath();ctx.fill();}
+
+    if(gameOver){ctx.fillStyle='rgba(0,0,0,0.55)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font=`${40*SCALE}px Arial`;ctx.fillText('GAME OVER',W/2,H/2-40);ctx.font=`${20*SCALE}px Arial`;ctx.fillText('Press R to Restart',W/2,H/2+10);}
+  }
+
+  function roundRect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();ctx.fill();}
+
+  function loop(){update();draw();requestAnimationFrame(loop);}
+  loop();
+
+  function jump(){if(!gameOver&&player.grounded){player.vy=player.jumpForce;player.grounded=false;player.targetRotation+=Math.PI;}}
+
+  window.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();jump();}if(e.key==='r'||e.key==='R'){reset();}if(e.key==='p'||e.key==='P'){running=!running;}});
+  canvas.addEventListener('mousedown',jump);
+  jumpBtn.addEventListener('touchstart',jump);
+
+  playBtn.addEventListener('click',()=>{mainMenu.style.display='none';running=true;});
+
+  function resizeCanvas(){W=window.innerWidth;H=window.innerHeight;canvas.width=W;canvas.height=H;}
+  window.addEventListener('resize',resizeCanvas);
+})();
+</script>
+</body>
+</html>
